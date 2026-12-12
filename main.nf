@@ -1,4 +1,5 @@
 include { FASTP } from './modules/nf-core/fastp/main'
+include { CUTADAPT } from './modules/nf-core/cutadapt/main'
 include { FASTQC  } from './modules/nf-core/fastqc/main'
 include { MULTIQC } from './modules/nf-core/multiqc/main'
 
@@ -26,11 +27,11 @@ workflow {
       reads_ch = channel.fromPath(params.samplesheet)
         | splitCsv(header: true)
         | map { row ->
-            tuple([id: row.sample], [file(row.R1), file(row.R2)])
+            tuple([id: row.sample, single_end: false], [file(row.R1), file(row.R2)])
           }
     } else if (params.reads) {
         reads_ch = channel.fromFilePairs(params.reads, checkIfExists: true)
-          | map { name, reads -> tuple([id: name], reads) }
+          | map { name, reads -> tuple([id: name, single_end: false], reads) }
     } else {
         error "Please specify either --samplesheet samplesheet.csv or --reads 'data/*_{R1,R2}.fastq.gz'"
     }
@@ -48,6 +49,24 @@ workflow {
       // Generate new samplesheet for next pipeline
       trimmed_reads_ch
       .map { meta, reads -> "${meta.id},fastp/${reads[0].fileName},fastp/${reads[1].fileName}" }
+      .collectFile(
+        name: "${params.outdir}_${params.trim_adaptors}/processed_samplesheet.csv",
+        seed: "sample,R1,R2",
+        newLine: true,
+      )
+    } else if (params.trim_adaptors == "cutadapt"){
+      // adapter_ch = params.adapter_fasta ? file(params.adapter_fasta) : []
+      // Noop, specify adaptor via ext.args or params.cutadapt_args
+
+      CUTADAPT(
+        reads_ch
+      )
+
+      trimmed_reads_ch = CUTADAPT.out.reads
+
+      // Generate new samplesheet for next pipeline
+      trimmed_reads_ch
+      .map { meta, reads -> "${meta.id},cutadapt/${reads[0].fileName},cutadapt/${reads[1].fileName}" }
       .collectFile(
         name: "${params.outdir}_${params.trim_adaptors}/processed_samplesheet.csv",
         seed: "sample,R1,R2",
